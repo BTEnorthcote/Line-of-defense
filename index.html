@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Immune Guardian: Year 11</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #0f172a; font-family: 'Segoe UI', system-ui, sans-serif; touch-action: none; }
+        #game-container { position: relative; width: 100vw; height: 100vh; display: flex; flex-direction: column; }
+        canvas { background: #1e293b; cursor: crosshair; display: block; }
+        .glass { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.1); }
+        .stage-transition { animation: slideIn 0.5s ease-out; }
+        @keyframes slideIn { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        
+        .wall-hint {
+            position: absolute;
+            left: 0;
+            width: 100%;
+            height: 120px;
+            background: rgba(34, 211, 238, 0.1);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(34, 211, 238, 0.6);
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            z-index: 5;
+            border-top: 2px dashed rgba(34, 211, 238, 0.3);
+            border-bottom: 2px dashed rgba(34, 211, 238, 0.3);
+        }
+
+        #start-wave-btn {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 40;
+            animation: pulse-green 2s infinite;
+        }
+
+        #d-pad {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            display: none;
+            grid-template-columns: repeat(3, 60px);
+            grid-template-rows: repeat(2, 60px);
+            gap: 8px;
+            z-index: 30;
+        }
+
+        .d-btn {
+            background: rgba(255,255,255,0.2);
+            color: white;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: bold;
+            user-select: none;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .d-btn:active { background: rgba(255,255,255,0.4); }
+
+        @keyframes pulse-green {
+            0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.4); }
+            70% { box-shadow: 0 0 0 20px rgba(34, 197, 94, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- Header -->
+        <div class="glass m-4 p-4 rounded-2xl flex justify-between items-center text-white z-20 shadow-2xl">
+            <div class="flex items-center space-x-4">
+                <div id="stage-icon" class="text-3xl bg-blue-600 p-2 rounded-xl shadow-lg">👃</div>
+                <div>
+                    <h1 id="stage-title" class="font-bold text-lg uppercase tracking-wide">1st Line: Physical Barriers</h1>
+                    <p id="stage-desc" class="text-xs text-blue-300">Airway Defense: Cilia & Mucus</p>
+                </div>
+            </div>
+            <div class="flex space-x-8">
+                <div id="antibody-box" class="text-center hidden border-r border-white/10 pr-6">
+                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Antibodies Ready</p>
+                    <p id="antibody-text" class="text-xl font-black text-yellow-400 leading-none">0</p>
+                </div>
+                <div id="timer-box" class="text-center hidden">
+                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Immunity Countdown</p>
+                    <p id="countdown-text" class="text-xl font-black text-blue-400 leading-none">60s</p>
+                </div>
+                <div class="text-center">
+                    <p id="meter-label" class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Infection Level</p>
+                    <div class="w-32 h-3 bg-slate-800 rounded-full mt-1 overflow-hidden">
+                        <div id="breach-bar" class="h-full bg-red-500 transition-all duration-300" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-tighter">Score</p>
+                    <p id="score-text" class="text-xl font-black text-yellow-400 leading-none">0</p>
+                </div>
+            </div>
+        </div>
+
+        <div id="top-hint" class="wall-hint top-0">Grow Cilia Here</div>
+        <div id="bottom-hint" class="wall-hint bottom-0" style="top: auto;">Grow Cilia Here</div>
+
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="d-pad">
+            <div></div>
+            <div class="d-btn" id="btn-up">▲</div>
+            <div></div>
+            <div class="d-btn" id="btn-left">◀</div>
+            <div class="d-btn" id="btn-down">▼</div>
+            <div class="d-btn" id="btn-right">▶</div>
+        </div>
+
+        <button id="start-wave-btn" class="bg-green-600 hover:bg-green-500 text-white px-8 py-4 rounded-2xl font-black text-xl shadow-2xl transition-all active:scale-95">
+            INITIATE PATHOGEN WAVE
+        </button>
+
+        <!-- Modal -->
+        <div id="modal-overlay" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-6">
+            <div id="info-modal" class="glass max-w-md w-full p-8 rounded-[32px] text-white text-center stage-transition shadow-2xl border border-white/10">
+                <div id="modal-icon" class="text-6xl mb-4">🦠</div>
+                <h2 id="modal-title" class="text-2xl font-bold mb-2">Bacteria Incoming!</h2>
+                <p id="modal-text" class="text-slate-300 mb-6 leading-relaxed"></p>
+                <button id="action-btn" class="w-full bg-blue-600 hover:bg-blue-500 py-4 rounded-xl font-bold text-lg transition-transform active:scale-95 shadow-xl">Grow Cilia</button>
+            </div>
+        </div>
+
+        <div id="notif-container" class="absolute bottom-10 left-10 space-y-2 pointer-events-none z-30"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const actionBtn = document.getElementById('action-btn');
+        const waveBtn = document.getElementById('start-wave-btn');
+        const modalOverlay = document.getElementById('modal-overlay');
+        
+        let width, height;
+        let pathogenInterval;
+        let difficultyInterval;
+        let swipeTrail = [];
+        let stage4Timer = 60;
+        let stage4Interval;
+
+        let state = {
+            stage: 1,
+            score: 0,
+            breach: 0,
+            mode: 'setup', 
+            active: false,
+            difficulty: 1.0,
+            spawnRate: 2000,
+            antibodies: 0,
+            transitioning: false
+        };
+
+        const player = {
+            x: 0, y: 0, 
+            gridX: 1, gridY: 1,
+            size: 20,
+            speed: 0.15,
+            dir: { x: 0, y: 0 },
+            nextDir: { x: 0, y: 0 },
+            angle: 0
+        };
+
+        let isLeverDragging = false;
+        let leverPos = 0.5; 
+        let leverRequirement = 'top'; 
+        
+        let pathogens = [];
+        let cilia = [];
+        let maze = [];
+        let curGridSize = 50;
+        let splitX = 0;
+
+        const STAGES = {
+            1: {
+                title: "1st Line: Physical Barriers",
+                desc: "Airway Defense: Cilia & Mucus",
+                icon: "👃",
+                info: "Pathogens are trying to enter the body through the airway. <br><br>Grow <strong>Cilia</strong> on the top and bottom walls. These hair-like structures sweep bacteria back out!",
+            },
+            2: {
+                title: "2nd Line: General Defense",
+                desc: "The Phagocyte Patrol",
+                icon: "🛡️",
+                info: "The barrier was breached! You are now a <strong>Macrophage</strong>. <br><br>Patrol the tissues and engulf pathogens. Tap them to induce <strong>Inflammation</strong> to slow them down!",
+            },
+            3: {
+                title: "3rd Line: Specific Defense (B-Cells)",
+                desc: "Antibody Factory & Clearance",
+                icon: "🧬",
+                info: "B-Cells are producing <strong>Antibodies</strong>! <br><br>1. <strong>PULL THE LEVER</strong> up and down to synthesize proteins. <br>2. <strong>TAP PATHOGENS</strong> to tag them. <br>3. Your Macrophage will automatically hunt tagged targets!",
+            },
+            4: {
+                title: "3rd Line: T-Cell Strike",
+                desc: "Cell-Mediated Immunity",
+                icon: "⚔️",
+                info: "Intracellular pathogens found! You are now a <strong>Cytotoxic T-Cell</strong>. <br><br><strong>SWIPE/SLICE</strong> the infected cells as they pop up to destroy them before they spread! Survive for 60 seconds to win.",
+            }
+        };
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            splitX = width * 0.6;
+            if(state.stage >= 2 && state.stage <= 3) initMaze();
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        function initMaze() {
+            const playAreaY = 120; 
+            const playAreaHeight = height - playAreaY - 80;
+            const mazeLimitX = state.stage === 3 ? splitX : width;
+            const colsCount = state.stage === 3 ? 11 : 19; 
+            const rowsCount = 11; 
+            
+            const sizeW = mazeLimitX / colsCount;
+            const sizeH = playAreaHeight / rowsCount;
+            curGridSize = Math.min(sizeW, sizeH);
+            
+            maze = [];
+            for(let y = 0; y < rowsCount; y++) {
+                let row = [];
+                for(let x = 0; x < colsCount; x++) {
+                    const isWall = (x === 0 || x === colsCount-1 || y === 0 || y === rowsCount-1 || (x%2===0 && y%2===0));
+                    row.push(isWall ? 1 : 0);
+                }
+                maze.push(row);
+            }
+            player.gridX = 1;
+            player.gridY = 1;
+            player.size = curGridSize * 0.4;
+            
+            const mazeXOffset = (mazeLimitX - (colsCount * curGridSize)) / 2;
+            player.x = mazeXOffset + player.gridX * curGridSize + curGridSize/2;
+            player.y = playAreaY + player.gridY * curGridSize + curGridSize/2;
+            pathogens = [];
+        }
+
+        function drawY(x, y, scale = 1, color = '#fbbf24') {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3 * scale;
+            ctx.beginPath();
+            ctx.moveTo(x, y);
+            ctx.lineTo(x, y - 10 * scale);
+            ctx.moveTo(x, y - 10 * scale);
+            ctx.lineTo(x - 8 * scale, y - 18 * scale);
+            ctx.moveTo(x, y - 10 * scale);
+            ctx.lineTo(x + 8 * scale, y - 18 * scale);
+            ctx.stroke();
+        }
+
+        function drawAirway() {
+            ctx.fillStyle = '#522a2a'; 
+            ctx.fillRect(0, 0, width, 120); 
+            ctx.fillRect(0, height - 120, width, 120); 
+
+            cilia.forEach(c => {
+                ctx.strokeStyle = '#a37151';
+                ctx.lineWidth = 6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(c.x, c.y);
+                const wave = Math.sin((Date.now() * 0.005) + c.phase) * 25;
+                const length = 65;
+                const tipX = c.x + wave;
+                const tipY = c.y + (c.isTop ? length : -length);
+                ctx.quadraticCurveTo(c.x + wave * 1.5, c.y + (c.isTop ? length/2 : -length/2), tipX, tipY);
+                ctx.stroke();
+
+                if (state.mode === 'play') {
+                    pathogens.forEach(p => {
+                        const dx = p.x - tipX;
+                        const dy = p.y - tipY;
+                        if (Math.sqrt(dx*dx + dy*dy) < 60) {
+                            p.x -= (4 * state.difficulty); 
+                            if (c.isTop) p.y += 1; else p.y -= 1;
+                        }
+                    });
+                }
+            });
+        }
+
+        function drawStage3Split() {
+            const fx = splitX + (width - splitX) / 2;
+            const fy = height / 2;
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(splitX, 120, width - splitX, height - 120);
+            
+            // Synthesis Tank
+            const tankX = splitX + 20;
+            const tankY = 160;
+            const tankW = width - splitX - 40;
+            const tankH = height - 240;
+            ctx.fillStyle = '#334155';
+            ctx.beginPath(); ctx.roundRect(tankX, tankY, tankW, tankH, 15); ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 2; ctx.stroke();
+            
+            // Draw stored antibodies in the tank
+            // We visualize up to 12 antibodies to keep the tank looking clean
+            const visualLimit = 12;
+            const displayCount = Math.min(state.antibodies, visualLimit);
+            for(let i = 0; i < displayCount; i++) {
+                const row = Math.floor(i / 3);
+                const col = i % 3;
+                const ax = tankX + (tankW / 4) * (col + 1) + Math.sin(Date.now()*0.002 + i)*5;
+                const ay = tankY + (tankH / 5) * (row + 1) + Math.cos(Date.now()*0.002 + i)*5;
+                drawY(ax, ay + 10, 0.8, '#fbbf24');
+            }
+
+            // Tank Label
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.5)';
+            ctx.font = 'bold 10px Segoe UI';
+            ctx.textAlign = 'center';
+            ctx.fillText("ANTIBODY STORAGE", tankX + tankW/2, tankY + 25);
+            
+            // Lever
+            const trackX = fx + 90;
+            const trackY = fy - 80;
+            const trackH = 180;
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath(); ctx.roundRect(trackX - 10, trackY, 20, trackH, 10); ctx.fill();
+            const handleY = trackY + (leverPos * trackH);
+            ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 6;
+            ctx.beginPath(); ctx.moveTo(trackX, trackY + trackH/2); ctx.lineTo(trackX, handleY); ctx.stroke();
+            ctx.fillStyle = isLeverDragging ? '#ef4444' : '#b91c1c';
+            ctx.beginPath(); ctx.arc(trackX, handleY, 25, 0, Math.PI * 2); ctx.fill();
+        }
+
+        function drawStage4() {
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Swipe Trail
+            if (swipeTrail.length > 1) {
+                ctx.beginPath();
+                ctx.strokeStyle = '#60a5fa';
+                ctx.lineWidth = 8;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#60a5fa';
+                ctx.moveTo(swipeTrail[0].x, swipeTrail[0].y);
+                for(let i=1; i<swipeTrail.length; i++) {
+                    ctx.lineTo(swipeTrail[i].x, swipeTrail[i].y);
+                }
+                ctx.stroke();
+                ctx.shadowBlur = 0;
+            }
+
+            // Pathogen Physics & Draw
+            for(let i = pathogens.length - 1; i >= 0; i--) {
+                const p = pathogens[i];
+                p.vy += p.gravity;
+                p.x += p.vx;
+                p.y += p.vy;
+
+                ctx.save();
+                ctx.translate(p.x, p.y);
+                
+                if (p.sliced) {
+                    ctx.fillStyle = '#ef4444';
+                    ctx.beginPath(); ctx.arc(-10 - p.sliceTimer, 0, p.size, Math.PI * 0.5, Math.PI * 1.5); ctx.fill();
+                    ctx.beginPath(); ctx.arc(10 + p.sliceTimer, 0, p.size, Math.PI * 1.5, Math.PI * 0.5); ctx.fill();
+                    p.sliceTimer += 2;
+                } else {
+                    ctx.fillStyle = '#4ade80';
+                    ctx.shadowBlur = 20; ctx.shadowColor = '#4ade80';
+                    ctx.beginPath(); ctx.arc(0, 0, p.size, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#166534';
+                    ctx.beginPath(); ctx.arc(-10, -10, 8, 0, Math.PI * 2); ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+                ctx.restore();
+
+                // Check missed pathogens
+                if (p.y > height + 100) {
+                    if (!p.sliced) {
+                        state.breach += 4; 
+                        updateUI();
+                    }
+                    pathogens.splice(i, 1);
+                }
+            }
+        }
+
+        function drawMaze() {
+            const offsetTop = 120;
+            const mazeLimitX = state.stage === 3 ? splitX : width;
+            const mazeXOffset = (mazeLimitX - (maze[0].length * curGridSize)) / 2;
+
+            ctx.fillStyle = '#1e0505'; 
+            ctx.fillRect(mazeXOffset, offsetTop, maze[0].length * curGridSize, maze.length * curGridSize);
+            ctx.fillStyle = '#451010'; 
+            maze.forEach((row, y) => {
+                row.forEach((cell, x) => {
+                    if(cell === 1) {
+                        ctx.beginPath();
+                        ctx.roundRect(mazeXOffset + x * curGridSize + 1, offsetTop + y * curGridSize + 1, curGridSize - 2, curGridSize - 2, 6);
+                        ctx.fill();
+                    }
+                });
+            });
+
+            if (state.stage >= 2 && state.stage <= 3) {
+                ctx.save();
+                ctx.translate(player.x, player.y);
+                ctx.rotate(player.angle);
+                ctx.fillStyle = '#fde047'; ctx.shadowBlur = 15; ctx.shadowColor = '#eab308';
+                ctx.beginPath();
+                const mouth = Math.abs(Math.sin(Date.now() * 0.01)) * 0.2 * Math.PI;
+                ctx.arc(0, 0, player.size, mouth, 2 * Math.PI - mouth);
+                ctx.lineTo(0,0); ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function createPathogen() {
+            if(!state.active || state.transitioning || state.mode === 'setup') return;
+            
+            if(state.stage === 1) {
+                pathogens.push({
+                    x: -50, y: 150 + Math.random() * (height - 300),
+                    speed: (2.5 + Math.random() * 2) * state.difficulty,
+                    size: 16, type: 'bacteria'
+                });
+            } else if (state.stage === 4) {
+                pathogens.push({
+                    x: 100 + Math.random() * (width - 200),
+                    y: height + 50,
+                    vx: (Math.random() - 0.5) * 6, 
+                    vy: -14 - (Math.random() * 8) * state.difficulty, 
+                    size: 45,
+                    sliced: false,
+                    sliceTimer: 0,
+                    gravity: 0.25 
+                });
+            } else if (maze.length > 0) {
+                const mazeLimitX = state.stage === 3 ? splitX : width;
+                const mazeXOffset = (mazeLimitX - (maze[0].length * curGridSize)) / 2;
+                let gx, gy;
+                let attempts = 0;
+                do {
+                    gx = Math.floor(Math.random() * (maze[0].length - 2)) + 1;
+                    gy = Math.floor(Math.random() * (maze.length - 2)) + 1;
+                    attempts++;
+                } while ((maze[gy][gx] === 1 || Math.abs(gx - player.gridX) < 3) && attempts < 50);
+
+                pathogens.push({
+                    gridX: gx, gridY: gy,
+                    x: mazeXOffset + gx * curGridSize + curGridSize/2,
+                    y: 120 + gy * curGridSize + curGridSize/2,
+                    speed: (state.stage === 3 ? 0.03 : 0.05) * state.difficulty,
+                    size: curGridSize * 0.35,
+                    fever: false, hasAntibody: false
+                });
+            }
+        }
+
+        function updateStage1() {
+            if (state.transitioning || state.mode === 'setup') return;
+            for (let i = pathogens.length - 1; i >= 0; i--) {
+                const p = pathogens[i];
+                p.x += p.speed;
+                if (p.x > width + 50) {
+                    pathogens.splice(i, 1);
+                    state.breach += 5;
+                    updateUI();
+                }
+            }
+            if(state.breach >= 100) nextStage();
+        }
+
+        function updateStage2And3() {
+            if (maze.length === 0 || state.transitioning) return;
+            const mazeLimitX = state.stage === 3 ? splitX : width;
+            const mazeXOffset = (mazeLimitX - (maze[0].length * curGridSize)) / 2;
+
+            if(state.stage === 3) {
+                const tagged = pathogens.find(p => p.hasAntibody);
+                if(tagged) {
+                    if(Math.abs(player.x - (mazeXOffset + player.gridX * curGridSize + curGridSize/2)) < 5 && 
+                       Math.abs(player.y - (120 + player.gridY * curGridSize + curGridSize/2)) < 5) {
+                        const dx = tagged.gridX - player.gridX;
+                        const dy = tagged.gridY - player.gridY;
+                        if(Math.abs(dx) > Math.abs(dy)) player.nextDir = { x: Math.sign(dx), y: 0 };
+                        else player.nextDir = { x: 0, y: Math.sign(dy) };
+                    }
+                }
+            }
+
+            if(Math.abs(player.x - (mazeXOffset + player.gridX * curGridSize + curGridSize/2)) < 5 && 
+               Math.abs(player.y - (120 + player.gridY * curGridSize + curGridSize/2)) < 5) {
+                if(player.nextDir.x !== 0 || player.nextDir.y !== 0) {
+                    const nextX = player.gridX + player.nextDir.x;
+                    const nextY = player.gridY + player.nextDir.y;
+                    if(maze[nextY] && maze[nextY][nextX] === 0) player.dir = { ...player.nextDir };
+                }
+                const newX = player.gridX + player.dir.x;
+                const newY = player.gridY + player.dir.y;
+                if(maze[newY] && maze[newY][newX] === 0) { 
+                    player.gridX = newX; player.gridY = newY; 
+                    player.angle = Math.atan2(player.dir.y, player.dir.x);
+                }
+            }
+            player.x += (mazeXOffset + player.gridX * curGridSize + curGridSize/2 - player.x) * player.speed;
+            player.y += (120 + player.gridY * curGridSize + curGridSize/2 - player.y) * player.speed;
+
+            const densityThreshold = 6;
+            if (pathogens.length > densityThreshold) state.breach += (pathogens.length - densityThreshold) * 0.02 * state.difficulty;
+            else if (state.breach > 0) state.breach -= 0.05;
+            updateUI();
+
+            if (state.breach >= 100) nextStage();
+
+            pathogens.forEach((p, index) => {
+                const pTargetX = mazeXOffset + p.gridX * curGridSize + curGridSize/2;
+                const pTargetY = 120 + p.gridY * curGridSize + curGridSize/2;
+                if(Math.abs(p.x - pTargetX) < 5 && Math.abs(p.y - pTargetY) < 5) {
+                    const valid = [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}].filter(d => maze[p.gridY + d.y] && maze[p.gridY + d.y][p.gridX + d.x] === 0);
+                    if(valid.length > 0) { const pick = valid[Math.floor(Math.random() * valid.length)]; p.gridX += pick.x; p.gridY += pick.y; }
+                }
+                let s = p.speed; if(p.fever || p.hasAntibody) s *= 0.4;
+                p.x += (pTargetX - p.x) * s; p.y += (pTargetY - p.y) * s;
+                if(Math.sqrt((p.x - player.x)**2 + (p.y - player.y)**2) < player.size + p.size) {
+                    pathogens.splice(index, 1);
+                    state.score += (p.hasAntibody ? 150 : 50);
+                    addNotif(p.hasAntibody ? "ANTIBODY-ASSISTED KILL!" : "PHAGOCYTOSIS!");
+                }
+            });
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+            if(state.stage === 1) { drawAirway(); updateStage1(); }
+            else if(state.stage === 2) { drawMaze(); updateStage2And3(); }
+            else if(state.stage === 3) { drawMaze(); drawStage3Split(); updateStage2And3(); }
+            else if(state.stage === 4) { drawStage4(); }
+
+            // Pathogen drawing for stages 1-3
+            if (state.stage < 4) {
+                pathogens.forEach(p => {
+                    ctx.save(); ctx.translate(p.x, p.y);
+                    ctx.fillStyle = p.fever ? '#ff4500' : (p.hasAntibody ? '#fbbf24' : '#4ade80');
+                    ctx.shadowBlur = 15; ctx.shadowColor = ctx.fillStyle;
+                    ctx.beginPath(); ctx.ellipse(0, 0, p.size * 1.2, p.size, 0, 0, Math.PI * 2); ctx.fill();
+                    if (p.hasAntibody) drawY(0, -10, 1.2, '#fbbf24');
+                    ctx.restore();
+                });
+            }
+
+            requestAnimationFrame(draw);
+        }
+
+        function handleInput(e) {
+            if ((!state.active && state.mode !== 'setup') || state.transitioning) return;
+            const rect = canvas.getBoundingClientRect();
+            const clientX = (e.clientX || (e.touches && e.touches[0].clientX));
+            const clientY = (e.clientY || (e.touches && e.touches[0].clientY));
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+
+            if (state.stage === 4) {
+                swipeTrail.push({x, y});
+                if(swipeTrail.length > 15) swipeTrail.shift();
+                pathogens.forEach(p => {
+                    if (!p.sliced && Math.sqrt((x-p.x)**2 + (y-p.y)**2) < p.size + 40) {
+                        p.sliced = true;
+                        state.score += 200;
+                        updateUI();
+                        addNotif("LYTIC STRIKE!");
+                    }
+                });
+                return;
+            }
+
+            if (state.stage === 3) {
+                const trackX = (splitX + (width - splitX) / 2) + 90;
+                const handleY = (height / 2 - 80) + (leverPos * 180);
+                if (Math.sqrt((x - trackX)**2 + (y - handleY)**2) < 60) { isLeverDragging = true; return; }
+            }
+
+            if(state.mode === 'setup' && state.stage === 1) {
+                if(y < 120 || y > height - 120) {
+                    cilia.push({ x, y, isTop: y < 120, phase: Math.random() * 15 });
+                    if(cilia.length >= 8) waveBtn.style.display = 'block';
+                    addNotif("Cilia Placed");
+                }
+                return;
+            }
+
+            pathogens.forEach((p, idx) => {
+                if(Math.sqrt((x - p.x)**2 + (y - p.y)**2) < 60) { 
+                    if(state.stage === 1) { pathogens.splice(idx, 1); state.score += 40; updateUI(); addNotif("MUCUS TRAP!"); }
+                    else if (state.stage === 2) { p.fever = true; addNotif("INFLAMMATION!"); }
+                    else if (state.stage === 3 && state.antibodies > 0 && !p.hasAntibody) {
+                        p.hasAntibody = true; state.antibodies--; state.score += 20; updateUI(); addNotif("ANTIGEN TAGGED!");
+                    }
+                }
+            });
+        }
+
+        function handleMove(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = (e.clientX || (e.touches && e.touches[0].clientX));
+            const clientY = (e.clientY || (e.touches && e.touches[0].clientY));
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+
+            if (state.stage === 4 && state.active) {
+                swipeTrail.push({x, y});
+                if(swipeTrail.length > 15) swipeTrail.shift();
+                pathogens.forEach(p => {
+                    if (!p.sliced && Math.sqrt((x-p.x)**2 + (y-p.y)**2) < p.size + 40) {
+                        p.sliced = true; state.score += 200; updateUI(); addNotif("LYTIC STRIKE!");
+                    }
+                });
+            }
+
+            if (!isLeverDragging || state.stage !== 3) return;
+            const rawPos = (y - (height / 2 - 80)) / 180;
+            leverPos = Math.max(0.1, Math.min(0.9, rawPos));
+            if (leverRequirement === 'top' && leverPos < 0.25) { 
+                leverRequirement = 'bottom'; state.antibodies++; updateUI(); addNotif("ANTIBODY SYNTHESIZED!"); 
+            }
+            else if (leverRequirement === 'bottom' && leverPos > 0.75) { 
+                leverRequirement = 'top'; state.antibodies++; updateUI(); addNotif("ANTIBODY SYNTHESIZED!"); 
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('score-text').innerText = Math.floor(state.score);
+            document.getElementById('breach-bar').style.width = Math.min(100, state.breach) + '%';
+            document.getElementById('antibody-text').innerText = state.antibodies;
+        }
+
+        function addNotif(msg) {
+            const n = document.createElement('div');
+            n.className = "glass px-4 py-2 rounded text-white text-[10px] font-bold uppercase tracking-widest border-l-4 border-yellow-500 shadow-xl transition-all";
+            n.innerText = msg;
+            document.getElementById('notif-container').prepend(n);
+            setTimeout(() => n.remove(), 1500);
+        }
+
+        function nextStage() {
+            state.active = false;
+            if (state.stage >= 4) { showVictory(); return; }
+            state.stage++;
+            state.breach = 0;
+            state.difficulty = 1.0;
+            state.spawnRate = (state.stage === 4) ? 1800 : 2000; 
+            pathogens = [];
+            clearInterval(pathogenInterval);
+            clearInterval(difficultyInterval);
+            
+            document.querySelectorAll('.wall-hint').forEach(h => h.style.display = 'none');
+            if(state.stage <= 3) initMaze();
+            document.getElementById('d-pad').style.display = (state.stage === 2) ? 'grid' : 'none';
+            document.getElementById('timer-box').classList.toggle('hidden', state.stage !== 4);
+            document.getElementById('antibody-box').classList.toggle('hidden', state.stage !== 3);
+
+            const s = STAGES[state.stage];
+            document.getElementById('modal-icon').innerText = s.icon;
+            document.getElementById('modal-title').innerText = "Stage " + state.stage;
+            document.getElementById('modal-text').innerHTML = s.info;
+            actionBtn.innerText = "Begin Defense";
+            modalOverlay.style.display = 'flex';
+            
+            document.getElementById('stage-title').innerText = s.title;
+            document.getElementById('stage-desc').innerText = s.desc;
+            document.getElementById('stage-icon').innerText = s.icon;
+            updateUI();
+        }
+
+        function showVictory() {
+            state.active = false;
+            state.transitioning = true;
+            document.getElementById('modal-title').innerText = "Immunity Gained!";
+            document.getElementById('modal-text').innerHTML = "Adaptive immunity activated! The Cytotoxic T-Cells have neutralized all infected cells. <br><br>The body is now protected with <strong>Memory T and B cells</strong>.";
+            actionBtn.innerText = "Restart Simulation";
+            actionBtn.onclick = () => location.reload();
+            modalOverlay.style.display = 'flex';
+        }
+
+        function startWave() {
+            state.mode = 'play';
+            modalOverlay.style.display = 'none';
+            waveBtn.style.display = 'none';
+            state.active = true;
+            state.transitioning = false;
+            document.querySelectorAll('.wall-hint').forEach(h => h.style.opacity = '0');
+            pathogenInterval = setInterval(createPathogen, state.spawnRate);
+            difficultyInterval = setInterval(() => { 
+                if (!state.active) return;
+                state.difficulty += 0.15; 
+                state.spawnRate = Math.max(state.stage === 4 ? 600 : 500, state.spawnRate - 100);
+                clearInterval(pathogenInterval);
+                pathogenInterval = setInterval(createPathogen, state.spawnRate);
+            }, 8000);
+
+            if (state.stage === 4) {
+                stage4Timer = 60;
+                stage4Interval = setInterval(() => {
+                    if (!state.active) return;
+                    stage4Timer--;
+                    document.getElementById('countdown-text').innerText = stage4Timer + "s";
+                    if (stage4Timer <= 0) {
+                        clearInterval(stage4Interval);
+                        nextStage();
+                    }
+                }, 1000);
+            }
+        }
+
+        actionBtn.addEventListener('click', () => {
+            if(state.stage === 1 && state.mode === 'setup') modalOverlay.style.display = 'none';
+            else startWave();
+        });
+
+        window.addEventListener('keydown', e => {
+            if(state.stage !== 2 && state.stage !== 3) return;
+            if(e.key.includes('Up')) player.nextDir = {x:0, y:-1};
+            if(e.key.includes('Down')) player.nextDir = {x:0, y:1};
+            if(e.key.includes('Left')) player.nextDir = {x:-1, y:0};
+            if(e.key.includes('Right')) player.nextDir = {x:1, y:0};
+        });
+
+        document.getElementById('btn-up').onmousedown = () => player.nextDir = {x:0, y:-1};
+        document.getElementById('btn-down').onmousedown = () => player.nextDir = {x:0, y:1};
+        document.getElementById('btn-left').onmousedown = () => player.nextDir = {x:-1, y:0};
+        document.getElementById('btn-right').onmousedown = () => player.nextDir = {x:1, y:0};
+        waveBtn.addEventListener('click', startWave);
+        canvas.addEventListener('mousedown', handleInput);
+        canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleInput(e.touches[0]); }, {passive: false});
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('touchmove', (e) => { e.preventDefault(); handleMove(e.touches[0]); }, {passive: false});
+        window.addEventListener('mouseup', () => { isLeverDragging = false; swipeTrail = []; });
+        window.addEventListener('touchend', () => { isLeverDragging = false; swipeTrail = []; });
+
+        draw();
+    </script>
+</body>
+</html>
